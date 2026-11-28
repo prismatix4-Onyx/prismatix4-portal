@@ -110,3 +110,10 @@ def test_full_user_and_owner_upi_subscription_flow(client: TestClient):
     assert verify_tok.status_code == 200
     assert verify_tok.json()["valid"] is True
     assert verify_tok.json()["service_account_email"] == "alice.sara@gmail.com"
+
+    # 10. Public per-service legal documents (Privacy Policy & Account Deletion)
+    legal = client.get("/api/public/services/sara/legal")
+    assert legal.status_code == 200
+    assert legal.json()["service"]["slug"] == "sara"
+    assert len(legal.json()["privacy_sections"]) >= 3
+    assert len(legal.json()["deletion_steps"]) >= 3

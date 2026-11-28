@@ -85,6 +85,77 @@ def _serialize_plan(p: Any) -> Dict[str, Any]:
     }
 
 
+@router.get("/api/public/services/{slug}/legal")
+def get_public_service_legal(slug: str) -> Dict[str, Any]:
+    clean_slug = slug.strip().lower()
+    with get_db() as conn:
+        s = conn.execute("SELECT * FROM services WHERE slug = ? AND is_active = 1", (clean_slug,)).fetchone()
+        if not s:
+            raise HTTPException(status_code=404, detail="Service or application not found.")
+
+    is_sara = clean_slug == "sara"
+    privacy_sections = (
+        [
+            {
+                "title": "1. Information Collected",
+                "body": "SARA stores your account email, display name, Firebase UID, reminders, calendar events, notes, and personal tracker logs (expenses, habits, mood, hydration, study) in Firebase.",
+            },
+            {
+                "title": "2. Microphone, Voice & AI Processing",
+                "body": "Microphone audio (RECORD_AUDIO) is accessed only when you trigger voice input or an interactive voice call reminder. Queries are sent to the SARA backend solely to fulfill assistant requests and synthesize natural voice responses.",
+            },
+            {
+                "title": "3. Notifications & Exact Alarms",
+                "body": "Notification, exact alarm, and full-screen call alert permissions are used solely to deliver timely scheduled reminders, calendar alerts, and incoming voice call reminders.",
+            },
+            {
+                "title": "4. Data Sharing & Retention",
+                "body": "PRISMATIX4 does not sell your personal data or use it for third-party advertising. You may export or permanently delete your data at any time.",
+            },
+        ]
+        if is_sara
+        else [
+            {
+                "title": "1. Information Collected",
+                "body": f"{s['name']} collects only the account credentials and service data required to authenticate your session and deliver core features.",
+            },
+            {
+                "title": "2. Data Usage & Retention",
+                "body": "PRISMATIX4 uses your data strictly to operate the service and verify active subscriptions. We do not sell personal data to third parties.",
+            },
+        ]
+    )
+
+    deletion_steps = (
+        [
+            "Open the SARA Android app and sign in.",
+            "Go to the Profile tab and tap Privacy & Data Export.",
+            "Tap Delete Account & All Data, enter your account password to confirm, and tap Delete Permanently.",
+            "All reminders, schedules, local cache, profile data, and Firebase Authentication credentials are permanently deleted.",
+        ]
+        if is_sara
+        else [
+            f"Sign in to {s['name']} or open your PRISMATIX4 Portal account.",
+            "Open Privacy / Account Settings and choose Delete Account & All Data.",
+            "Confirm your credentials to permanently erase your account and associated records.",
+        ]
+    )
+
+    return {
+        "brand": "PRISMATIX4",
+        "service": {
+            "id": s["id"],
+            "slug": s["slug"],
+            "name": s["name"],
+            "category": s["category"],
+            "tagline": s["tagline"],
+        },
+        "effective_date": "November 28, 2026",
+        "privacy_sections": privacy_sections,
+        "deletion_steps": deletion_steps,
+    }
+
+
 @router.get("/api/services")
 def list_services(
     include_inactive: bool = Query(default=False),

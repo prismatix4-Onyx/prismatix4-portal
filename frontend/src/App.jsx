@@ -11,9 +11,14 @@ import {
 } from 'lucide-react';
 import { apiRequest } from './api';
 import OwnerConsole from './components/OwnerConsole';
+import ServiceLegalPage from './components/ServiceLegalPage';
 import SubscriptionFlowModal from './components/SubscriptionFlowModal';
 
 export default function App() {
+  const legalMatch = window.location.pathname.match(/^\/services\/([^/]+)\/(privacy|delete-account)\/?$/);
+  if (legalMatch) {
+    return <ServiceLegalPage slug={legalMatch[1]} docType={legalMatch[2]} />;
+  }
   const [token, setToken] = useState(() => localStorage.getItem('px4_token') || '');
   const [user, setUser] = useState(() => {
     try {
@@ -294,6 +299,10 @@ export default function App() {
                     >
                       Verify Account &amp; Subscribe
                     </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: '0.8rem' }}>
+                      <a href={`/services/${svc.slug}/privacy`} style={{ color: '#a5b4fc' }}>Privacy Policy</a>
+                      <a href={`/services/${svc.slug}/delete-account`} style={{ color: '#a5b4fc' }}>Account Deletion</a>
+                    </div>
                   </div>
                 </div>
               ))}
