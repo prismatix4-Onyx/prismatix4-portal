@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: prismatix4-portal-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PORTAL_JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: OWNER_EMAIL
+        sync: false
+      - key: OWNER_PASSWORD
+        sync: false
+      - key: DEFAULT_UPI_ID
+        sync: false
+      - key: PORTAL_ALLOWED_ORIGINS
+        sync: false
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
