@@ -175,10 +175,22 @@ def init_db() -> None:
                 status TEXT NOT NULL CHECK (status IN ('active', 'expired', 'revoked')),
                 valid_from TEXT NOT NULL,
                 expires_at TEXT NOT NULL,
+                redeemed_by_uid TEXT,
+                redeemed_at TEXT,
                 created_at TEXT NOT NULL
             );
             """
         )
+
+        # Safe migration for existing databases
+        for col_def in ("redeemed_by_uid TEXT", "redeemed_at TEXT"):
+            try:
+                if _is_postgres():
+                    conn.execute(f"ALTER TABLE subscription_tokens ADD COLUMN IF NOT EXISTS {col_def}")
+                else:
+                    conn.execute(f"ALTER TABLE subscription_tokens ADD COLUMN {col_def}")
+            except Exception:
+                pass
 
         # Seed default owner account if none exists
         owner_row = conn.execute("SELECT id FROM users WHERE role = 'owner' LIMIT 1").fetchone()

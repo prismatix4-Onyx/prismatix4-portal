@@ -38,6 +38,9 @@ class PaymentSettingsUpdateRequest(BaseModel):
 class VerifyTokenRequest(BaseModel):
     token_code: str = Field(..., min_length=6, max_length=64)
     service_slug: Optional[str] = None
+    app_user_id: Optional[str] = Field(default=None, max_length=128)
+    app_user_email: Optional[str] = Field(default=None, max_length=254)
+    claim: bool = True
 
 
 def _qr_data_url(upi_uri: str) -> str:
@@ -239,6 +242,9 @@ def my_tokens(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any
 @router.post("/api/tokens/verify")
 def verify_subscription_token(req: VerifyTokenRequest) -> Dict[str, Any]:
     code = req.token_code.strip().upper()
+    app_uid = req.app_user_id.strip() if req.app_user_id else None
+    app_email = req.app_user_email.strip().lower() if req.app_user_email else None
+
     with get_db() as conn:
         _sync_expired_rows(conn)
         row = conn.execute(
@@ -251,13 +257,45 @@ def verify_subscription_token(req: VerifyTokenRequest) -> Dict[str, Any]:
             """,
             (code,),
         ).fetchone()
-    if not row:
-        raise HTTPException(status_code=404, detail="Subscription token not found.")
-    if req.service_slug and row["service_slug"] != req.service_slug.strip().lower():
-        raise HTTPException(status_code=400, detail="Token does not belong to this application.")
+        if not row:
+            raise HTTPException(status_code=404, detail="Subscription token not found.")
+        if req.service_slug and row["service_slug"] != req.service_slug.strip().lower():
+            raise HTTPException(status_code=400, detail="Token does not belong to this application.")
+        if row["status"] != "active":
+            raise HTTPException(status_code=400, detail=f"Subscription token is {row['status']}.")
+
+        bound_email = (row["service_account_email"] or "").strip().lower()
+        if app_email and bound_email and app_email != bound_email:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This subscription token is bound to a different account email.",
+            )
+
+        existing_uid = row["redeemed_by_uid"]
+        if existing_uid:
+            if not app_uid or existing_uid != app_uid:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This subscription token has already been activated by another user.",
+                )
+        elif req.claim and app_uid:
+            now_iso = utc_now_iso()
+            conn.execute(
+                "UPDATE subscription_tokens SET redeemed_by_uid = ?, redeemed_at = ? WHERE id = ? AND redeemed_by_uid IS NULL",
+                (app_uid, now_iso, row["id"]),
+            )
+            refetched = conn.execute(
+                "SELECT redeemed_by_uid FROM subscription_tokens WHERE id = ?",
+                (row["id"],),
+            ).fetchone()
+            if not refetched or refetched["redeemed_by_uid"] != app_uid:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This subscription token has already been activated by another user.",
+                )
 
     return {
-        "valid": row["status"] == "active",
+        "valid": True,
         "status": row["status"],
         "token_code": row["token_code"],
         "service_slug": row["service_slug"],

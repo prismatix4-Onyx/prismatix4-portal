@@ -102,14 +102,58 @@ def test_full_user_and_owner_upi_subscription_flow(client: TestClient):
     assert token_data["token_code"].startswith("PX4-SARA-")
     assert token_data["status"] == "active"
 
-    # 9. Verify token via public/app verification endpoint
+    # 9. Verify & claim token for Alice (single-user binding)
     verify_tok = client.post(
         "/api/tokens/verify",
-        json={"token_code": token_data["token_code"], "service_slug": "sara"},
+        json={
+            "token_code": token_data["token_code"],
+            "service_slug": "sara",
+            "app_user_id": "uid_alice_123",
+            "app_user_email": "alice.sara@gmail.com",
+            "claim": True,
+        },
     )
     assert verify_tok.status_code == 200
     assert verify_tok.json()["valid"] is True
     assert verify_tok.json()["service_account_email"] == "alice.sara@gmail.com"
+
+    # 9b. Different email is rejected (403)
+    wrong_email = client.post(
+        "/api/tokens/verify",
+        json={
+            "token_code": token_data["token_code"],
+            "service_slug": "sara",
+            "app_user_id": "uid_bob_456",
+            "app_user_email": "bob.sara@gmail.com",
+            "claim": True,
+        },
+    )
+    assert wrong_email.status_code == 403
+
+    # 9c. Different UID (even without email) is rejected (409 Conflict)
+    second_user = client.post(
+        "/api/tokens/verify",
+        json={
+            "token_code": token_data["token_code"],
+            "service_slug": "sara",
+            "app_user_id": "uid_bob_456",
+            "claim": True,
+        },
+    )
+    assert second_user.status_code == 409
+
+    # 9d. Same user (uid_alice_123) can re-verify idempotently
+    same_user = client.post(
+        "/api/tokens/verify",
+        json={
+            "token_code": token_data["token_code"],
+            "service_slug": "sara",
+            "app_user_id": "uid_alice_123",
+            "app_user_email": "alice.sara@gmail.com",
+            "claim": True,
+        },
+    )
+    assert same_user.status_code == 200
 
     # 10. Public per-service legal documents (Privacy Policy & Account Deletion)
     legal = client.get("/api/public/services/sara/legal")
