@@ -19,7 +19,7 @@ export default function ServiceLegalPage({ slug, docType }) {
       <div className="container" style={{ maxWidth: 860 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
           <div className="brand-lockup" onClick={() => { window.location.href = '/'; }}>
-            <div className="brand-monogram">P4<span>.</span></div>
+            <div className="brand-monogram">PX4<span>.</span></div>
             <div className="brand-wordmark">PRISMATIX4</div>
           </div>
           <a href="/" className="btn btn-secondary" style={{ textDecoration: 'none' }}>
