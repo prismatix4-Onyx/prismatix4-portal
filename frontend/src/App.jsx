@@ -1,20 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
-  Box,
+  ArrowUpRight,
+  Building2,
   Check,
   Copy,
+  Globe,
+  Heart,
+  Home,
   KeyRound,
-  LayoutDashboard,
-  Lock,
+  LayoutGrid,
   LogOut,
+  MessageSquare,
+  Play,
   QrCode,
   Search,
   Shield,
   ShieldCheck,
   Sparkles,
-  User,
-  Zap,
+  Users,
+  X,
 } from 'lucide-react';
 import { apiRequest } from './api';
 import OwnerConsole from './components/OwnerConsole';
@@ -37,43 +43,91 @@ export default function App() {
     }
   });
 
+  // Public & authenticated state
+  const [services, setServices] = useState([]);
+  const [loadingServices, setLoadingServices] = useState(true);
+  const [myTokens, setMyTokens] = useState([]);
+  const [myOrders, setMyOrders] = useState([]);
+
+  // Navigation & interactive UI state
+  const [activeNav, setActiveNav] = useState('home'); // home | applications | services | saved | about | community | tokens | owner
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [featuredIndex, setFeaturedIndex] = useState(0);
+  const [savedIds, setSavedIds] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('px4_saved_ids') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  // Modals
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState('login');
   const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [pendingServiceAfterAuth, setPendingServiceAfterAuth] = useState(null);
 
-  const [activeTab, setActiveTab] = useState('catalog');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [services, setServices] = useState([]);
-  const [myTokens, setMyTokens] = useState([]);
-  const [myOrders, setMyOrders] = useState([]);
+  const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [selectedService, setSelectedService] = useState(null);
   const [copiedCode, setCopiedCode] = useState('');
 
-  async function refreshPortalData(authToken = token) {
+  async function loadPublicServices(authToken = token) {
+    setLoadingServices(true);
+    try {
+      const svcRes = await apiRequest('/api/services', { token: authToken || undefined });
+      setServices(svcRes.services || []);
+    } catch {
+      // Keep UI graceful even if backend is waking up
+    } finally {
+      setLoadingServices(false);
+    }
+  }
+
+  async function loadPrivateUserData(authToken = token) {
     if (!authToken) return;
     try {
-      const [svcRes, tokRes, ordRes] = await Promise.all([
-        apiRequest('/api/services', { token: authToken }),
+      const [tokRes, ordRes] = await Promise.all([
         apiRequest('/api/my/tokens', { token: authToken }),
         apiRequest('/api/my/orders', { token: authToken }),
       ]);
-      setServices(svcRes.services || []);
       setMyTokens(tokRes.tokens || []);
       setMyOrders(ordRes.orders || []);
     } catch (e) {
-      if (String(e.message).toLowerCase().includes('expired') || String(e.message).toLowerCase().includes('authentication')) {
+      const msg = String(e.message).toLowerCase();
+      if (msg.includes('expired') || msg.includes('invalid authentication')) {
         handleLogout();
       }
     }
   }
 
   useEffect(() => {
+    loadPublicServices(token);
     if (token) {
-      refreshPortalData(token);
+      loadPrivateUserData(token);
     }
   }, [token]);
+
+  function toggleSaved(id) {
+    setSavedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      localStorage.setItem('px4_saved_ids', JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function handleSelectSubscribe(svc) {
+    if (!token || !user) {
+      setPendingServiceAfterAuth(svc);
+      setAuthMode('login');
+      setAuthError('');
+      setAuthModalOpen(true);
+      return;
+    }
+    setSelectedService(svc);
+  }
 
   async function handleAuthSubmit(e) {
     e.preventDefault();
@@ -90,7 +144,15 @@ export default function App() {
       localStorage.setItem('px4_user', JSON.stringify(res.user));
       setToken(res.access_token);
       setUser(res.user);
-      setActiveTab(res.user.role === 'owner' ? 'owner' : 'catalog');
+      setAuthModalOpen(false);
+      setAuthForm({ name: '', email: '', password: '' });
+
+      if (pendingServiceAfterAuth) {
+        setSelectedService(pendingServiceAfterAuth);
+        setPendingServiceAfterAuth(null);
+      } else if (res.user.role === 'owner') {
+        setActiveNav('owner');
+      }
     } catch (err) {
       setAuthError(err.message);
     } finally {
@@ -103,9 +165,11 @@ export default function App() {
     localStorage.removeItem('px4_user');
     setToken('');
     setUser(null);
-    setServices([]);
     setMyTokens([]);
     setMyOrders([]);
+    if (activeNav === 'tokens' || activeNav === 'owner') {
+      setActiveNav('home');
+    }
   }
 
   function copyToken(code) {
@@ -114,391 +178,805 @@ export default function App() {
     setTimeout(() => setCopiedCode(''), 2000);
   }
 
-  if (!token || !user) {
-    return (
-      <div className="auth-shell animate-in">
-        <div>
-          <div className="hero-pill" style={{ marginBottom: 18 }}>
-            <Sparkles size={15} /> PRISMATIX4 Ecosystem Portal
-          </div>
-          <h1 className="hero-gradient-text" style={{ fontSize: 'clamp(2rem, 4vw, 3rem)', lineHeight: 1.12, margin: '0 0 16px' }}>
-            Discover Apps, Verify Access &amp; Unlock Pro in Seconds.
-          </h1>
-          <p style={{ color: 'var(--muted)', fontSize: '1.05rem', lineHeight: 1.65, marginBottom: 26, maxWidth: 520 }}>
-            One unified workspace for all PRISMATIX4 applications, products, and services. Verify your app account, scan a 5-minute UPI QR, and receive single-user subscription tokens.
-          </p>
+  const featuredService = services.length > 0 ? services[featuredIndex % services.length] : null;
+  const activeTokens = myTokens.filter((t) => t.status === 'active');
 
-          <div className="grid-2" style={{ gap: 12, maxWidth: 520 }}>
-            <div className="card card-interactive" style={{ padding: 16 }}>
-              <QrCode size={22} color="#22d3ee" />
-              <div style={{ fontWeight: 700, marginTop: 10 }}>5-Min Dynamic UPI QR</div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: 4 }}>
-                Auto-embedded receiver VPA &amp; exact INR amount.
-              </div>
-            </div>
-            <div className="card card-interactive" style={{ padding: 16 }}>
-              <Lock size={22} color="#a5b4fc" />
-              <div style={{ fontWeight: 700, marginTop: 10 }}>1-User Token Lock</div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: 4 }}>
-                Bound to your verified app credentials &amp; UID.
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: 28 }}>
-          <div className="brand" style={{ marginBottom: 18 }}>
-            <div className="brand-badge">P4</div>
-            <div>
-              <div>PRISMATIX4</div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--muted)', fontWeight: 500 }}>
-                Portal Authentication
-              </div>
-            </div>
-          </div>
-
-          <div className="tabs" style={{ margin: '10px 0 18px' }}>
-            <button
-              className={`tab-btn ${authMode === 'login' ? 'active' : ''}`}
-              style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => { setAuthMode('login'); setAuthError(''); }}
-            >
-              Sign In
-            </button>
-            <button
-              className={`tab-btn ${authMode === 'register' ? 'active' : ''}`}
-              style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => { setAuthMode('register'); setAuthError(''); }}
-            >
-              Create Account
-            </button>
-          </div>
-
-          {authError && <div className="alert alert-error">{authError}</div>}
-
-          <form onSubmit={handleAuthSubmit}>
-            {authMode === 'register' && (
-              <div style={{ marginBottom: 12 }}>
-                <label className="label">Full Name</label>
-                <input
-                  className="input"
-                  required
-                  minLength={2}
-                  placeholder="Your name"
-                  value={authForm.name}
-                  onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
-                />
-              </div>
-            )}
-            <div style={{ marginBottom: 12 }}>
-              <label className="label">Email Address</label>
-              <input
-                className="input"
-                type="email"
-                required
-                placeholder="you@example.com"
-                value={authForm.email}
-                onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
-              />
-            </div>
-            <div style={{ marginBottom: 20 }}>
-              <label className="label">Password</label>
-              <input
-                className="input"
-                type="password"
-                required
-                minLength={6}
-                placeholder="••••••••"
-                value={authForm.password}
-                onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
-              />
-            </div>
-            <button className="btn btn-primary" style={{ width: '100%', padding: '12px 18px' }} disabled={authLoading}>
-              {authLoading ? 'Authenticating...' : authMode === 'register' ? 'Create User Account' : 'Sign In to Portal'}
-              <ArrowRight size={16} />
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  const filteredServices = services.filter((s) => {
-    const matchesCat = categoryFilter === 'all' || s.category === categoryFilter;
+  const catalogServices = services.filter((s) => {
+    if (activeNav === 'applications' && s.category !== 'application') return false;
+    if (activeNav === 'services' && s.category !== 'service' && s.category !== 'product') return false;
+    if (activeNav === 'saved' && !savedIds.includes(s.id)) return false;
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
+    if (!q) return true;
+    return (
       s.name.toLowerCase().includes(q) ||
       s.tagline.toLowerCase().includes(q) ||
-      s.description.toLowerCase().includes(q);
-    return matchesCat && matchesSearch;
+      s.description.toLowerCase().includes(q)
+    );
   });
 
-  const activeTokens = myTokens.filter((t) => t.status === 'active');
-  const pendingCount = myOrders.filter((o) => o.status === 'pending_verification').length;
+  const userInitials = user?.name
+    ? user.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+    : 'P4';
 
   return (
-    <div>
-      <header className="navbar">
-        <div className="brand">
-          <div className="brand-badge">P4</div>
-          <span>PRISMATIX4</span>
-          <span className="role-pill">{user.role}</span>
+    <div className="portal-stage">
+      {/* Top 3-Zone Editorial Navigation Bar */}
+      <header className="editorial-topbar">
+        <div className="brand-lockup" onClick={() => setActiveNav('home')}>
+          <div className="brand-monogram">
+            P4<span>.</span>
+          </div>
+          <div className="brand-wordmark">PRISMATIX4</div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ color: 'var(--muted)', fontSize: '0.88rem' }}>{user.email}</span>
-          <button className="btn btn-secondary" onClick={handleLogout}>
-            <LogOut size={16} /> Sign Out
+
+        <nav className="nav-pill-bar" aria-label="Primary Navigation">
+          <button className={`nav-pill-item ${activeNav === 'home' ? 'active' : ''}`} onClick={() => setActiveNav('home')}>
+            Home
           </button>
+          <button className={`nav-pill-item ${activeNav === 'applications' ? 'active' : ''}`} onClick={() => setActiveNav('applications')}>
+            Applications
+          </button>
+          <button className={`nav-pill-item ${activeNav === 'services' ? 'active' : ''}`} onClick={() => setActiveNav('services')}>
+            Services
+          </button>
+          <button className={`nav-pill-item ${activeNav === 'about' ? 'active' : ''}`} onClick={() => setActiveNav('about')}>
+            About
+          </button>
+          <button className={`nav-pill-item ${activeNav === 'community' ? 'active' : ''}`} onClick={() => setActiveNav('community')}>
+            Community
+          </button>
+          {user && (
+            <button className={`nav-pill-item ${activeNav === 'tokens' ? 'active' : ''}`} onClick={() => setActiveNav('tokens')}>
+              My Tokens ({activeTokens.length})
+            </button>
+          )}
+          {user?.role === 'owner' && (
+            <button className={`nav-pill-item ${activeNav === 'owner' ? 'active' : ''}`} onClick={() => setActiveNav('owner')}>
+              Owner Console
+            </button>
+          )}
+        </nav>
+
+        <div className="topbar-actions">
+          <button
+            className="circle-icon-btn"
+            title="Search Ecosystem"
+            onClick={() => {
+              setSearchOpen((v) => !v);
+              if (activeNav === 'about' || activeNav === 'community' || activeNav === 'owner') {
+                setActiveNav('home');
+              }
+            }}
+          >
+            <Search size={18} />
+          </button>
+
+          {!user ? (
+            <button
+              className="cta-pill-btn"
+              onClick={() => {
+                setPendingServiceAfterAuth(null);
+                setAuthMode('register');
+                setAuthError('');
+                setAuthModalOpen(true);
+              }}
+            >
+              <span>Join Community</span>
+              <span className="cta-pill-arrow">
+                <ArrowRight size={16} />
+              </span>
+            </button>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button className="cta-pill-btn" onClick={() => setActiveNav(user.role === 'owner' ? 'owner' : 'tokens')}>
+                <span>{user.name.split(' ')[0]}</span>
+                <span className="cta-pill-arrow">
+                  <ArrowUpRight size={16} />
+                </span>
+              </button>
+              <button className="circle-icon-btn" title="Sign Out" onClick={handleLogout}>
+                <LogOut size={17} />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
-      <main className="container">
-        <div className="tabs">
-          <button className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>
-            <LayoutDashboard size={16} /> Overview
+      {/* Expandable Search Bar */}
+      {searchOpen && (
+        <div className="animate-in" style={{ maxWidth: 540, margin: '18px auto 0' }}>
+          <input
+            className="input"
+            autoFocus
+            style={{ borderRadius: 999, padding: '12px 20px' }}
+            placeholder="Search PRISMATIX4 applications, AI systems, or cloud services..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+      )}
+
+      {/* Main Layout: Left Floating Vertical Dock + Dynamic Stage */}
+      <div className="stage-layout">
+        <aside className="side-dock" aria-label="Quick Dock">
+          <button
+            className={`dock-btn ${activeNav === 'home' ? 'active' : ''}`}
+            title="Home Showcase"
+            onClick={() => setActiveNav('home')}
+          >
+            <Home size={19} />
           </button>
-          <button className={`tab-btn ${activeTab === 'catalog' ? 'active' : ''}`} onClick={() => setActiveTab('catalog')}>
-            <Box size={16} /> Explore Apps &amp; Services ({services.length})
+          <button
+            className={`dock-btn ${activeNav === 'applications' ? 'active' : ''}`}
+            title="Explore Applications"
+            onClick={() => setActiveNav('applications')}
+          >
+            <LayoutGrid size={19} />
           </button>
-          <button className={`tab-btn ${activeTab === 'subscriptions' ? 'active' : ''}`} onClick={() => setActiveTab('subscriptions')}>
-            <KeyRound size={16} /> My Tokens ({activeTokens.length})
+          <button
+            className={`dock-btn ${activeNav === 'saved' ? 'active' : ''}`}
+            title="Saved Favorites"
+            onClick={() => setActiveNav('saved')}
+          >
+            <Heart size={19} />
+            {savedIds.length > 0 && <span className="dock-badge">{savedIds.length}</span>}
           </button>
-          {user.role === 'owner' && (
-            <button className={`tab-btn ${activeTab === 'owner' ? 'active' : ''}`} onClick={() => setActiveTab('owner')}>
-              <Shield size={16} /> Owner Console
+          <button
+            className={`dock-btn ${activeNav === 'community' ? 'active' : ''}`}
+            title="PRISMATIX4 Community"
+            onClick={() => setActiveNav('community')}
+          >
+            <MessageSquare size={19} />
+          </button>
+          {user && (
+            <button
+              className={`dock-btn ${activeNav === 'tokens' ? 'active' : ''}`}
+              title="My Subscription Tokens"
+              onClick={() => setActiveNav('tokens')}
+            >
+              <KeyRound size={19} />
             </button>
           )}
-          <button className={`tab-btn ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
-            <User size={16} /> Profile
-          </button>
-        </div>
+          {user?.role === 'owner' && (
+            <button
+              className={`dock-btn ${activeNav === 'owner' ? 'active' : ''}`}
+              title="Owner Console"
+              onClick={() => setActiveNav('owner')}
+            >
+              <Shield size={19} />
+            </button>
+          )}
 
-        {activeTab === 'overview' && (
-          <div className="animate-in">
-            <div className="card" style={{ marginBottom: 22, background: 'linear-gradient(135deg, rgba(99,102,241,0.18), rgba(15,23,42,0.85))' }}>
-              <div className="hero-pill" style={{ marginBottom: 12 }}>
-                <Zap size={14} /> PRISMATIX4 Command Hub
-              </div>
-              <h1 style={{ margin: '0 0 8px', fontSize: '1.65rem' }}>Welcome back, {user.name}</h1>
-              <p style={{ margin: 0, color: '#cbd5e1', maxWidth: 680, lineHeight: 1.6 }}>
-                Browse PRISMATIX4 applications, verify your service credentials, complete instant 5-minute UPI QR checkout, and manage your active subscription tokens.
-              </p>
-            </div>
+          <div className="dock-divider" />
 
-            <div className="grid-3">
-              <div className="card card-interactive">
-                <div style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>Available Apps &amp; Services</div>
-                <div style={{ fontSize: '2.2rem', fontWeight: 800, margin: '8px 0' }}>{services.length}</div>
-                <button className="btn btn-primary" onClick={() => setActiveTab('catalog')}>
-                  <Sparkles size={16} /> Explore Catalog
-                </button>
-              </div>
-              <div className="card card-interactive">
-                <div style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>Active Subscription Tokens</div>
-                <div style={{ fontSize: '2.2rem', fontWeight: 800, margin: '8px 0', color: '#6ee7b7' }}>{activeTokens.length}</div>
-                <button className="btn btn-secondary" onClick={() => setActiveTab('subscriptions')}>
-                  Manage Tokens
-                </button>
-              </div>
-              <div className="card card-interactive">
-                <div style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>Pending UPI Verifications</div>
-                <div style={{ fontSize: '2.2rem', fontWeight: 800, margin: '8px 0', color: '#fcd34d' }}>{pendingCount}</div>
-                <button className="btn btn-secondary" onClick={() => setActiveTab('subscriptions')}>
-                  Track Orders
-                </button>
-              </div>
-            </div>
+          <div
+            className="dock-avatar"
+            title={user ? `${user.name} (${user.role})` : 'Guest Explorer — Click to Sign In'}
+            style={{ cursor: 'pointer' }}
+            onClick={() => {
+              if (!user) {
+                setAuthMode('login');
+                setAuthModalOpen(true);
+              } else {
+                setActiveNav('community');
+              }
+            }}
+          >
+            {userInitials}
           </div>
-        )}
 
-        {activeTab === 'catalog' && (
-          <div className="animate-in">
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 }}>
-              <div className="tabs" style={{ margin: 0 }}>
-                {['all', 'application', 'product', 'service'].map((cat) => (
-                  <button
-                    key={cat}
-                    className={`tab-btn ${categoryFilter === cat ? 'active' : ''}`}
-                    onClick={() => setCategoryFilter(cat)}
-                  >
-                    {cat === 'all' ? 'All' : `${cat[0].toUpperCase()}${cat.slice(1)}s`}
-                  </button>
+          <button className="dock-btn" title="How UPI Token Works" onClick={() => setGuideModalOpen(true)}>
+            <Play size={17} />
+          </button>
+          <div className="dock-caption">How It<br />Works</div>
+        </aside>
+
+        <div>
+          {/* HOME VIEW: Editorial Hero + Bento Row + Live Public Catalog */}
+          {activeNav === 'home' && (
+            <div className="animate-in">
+              <section className="hero-showcase">
+                <div>
+                  <div className="hero-kicker">APPLICATIONS &nbsp;—&nbsp; AI SYSTEMS &nbsp;—&nbsp; CLOUD SERVICES</div>
+                  <h1 className="hero-title">
+                    Platforms<br />
+                    That <span className="bronze-accent">Inspire</span>
+                  </h1>
+                  <p className="hero-subtitle">
+                    Explore every application and digital service crafted by PRISMATIX4—openly accessible to browse, with verified instant UPI activation when you are ready.
+                  </p>
+                  <div className="hero-cta-row">
+                    <a href="#ecosystem-catalog" className="dark-solid-pill" style={{ textDecoration: 'none' }}>
+                      <span>Explore Our Apps</span>
+                      <ArrowRight size={16} />
+                    </a>
+                    <button className="play-trigger" onClick={() => setGuideModalOpen(true)}>
+                      <span className="play-circle">
+                        <Play size={16} style={{ marginLeft: 2 }} />
+                      </span>
+                      <span>How Activation Works</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="hero-visual-card">
+                  <div className="hero-traits">
+                    INTELLIGENT<br />
+                    VERIFIED<br />
+                    FUNCTIONAL<br />
+                    TIMELESS
+                  </div>
+
+                  <div className="pavilion-preview">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                      <span className="role-pill">Live Ecosystem</span>
+                      <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>PX4-CORE</span>
+                    </div>
+                    <div className="serif-display" style={{ fontSize: '1.55rem', color: 'var(--charcoal)', marginBottom: 4 }}>
+                      Unified Subscription Architecture
+                    </div>
+                    <div style={{ fontSize: '0.84rem', color: 'var(--muted)', lineHeight: 1.5 }}>
+                      Browse freely without signing in. Verify your app credentials, scan a 5-minute dynamic UPI QR, and unlock single-user tokens.
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Signature 3-Card Editorial Bento Row */}
+              <section className="hero-bento-row">
+                {/* 1. Featured Project / App Carousel Card */}
+                <div className="featured-bento">
+                  <div className="featured-thumb">
+                    <span className="featured-tag">Featured App</span>
+                    <div>
+                      <div className="serif-display" style={{ fontSize: '1.35rem', lineHeight: 1.1, marginBottom: 10 }}>
+                        {featuredService ? featuredService.name.split(' ')[0] : 'SARA'}
+                      </div>
+                      <div className="avatar-cluster">
+                        <div className="mini-avatar">S</div>
+                        <div className="mini-avatar" style={{ background: '#c9b39b' }}>A</div>
+                        <div className="mini-avatar" style={{ background: '#fff' }}>+</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <h3 style={{ margin: 0, fontSize: '1.12rem' }}>
+                        {featuredService ? featuredService.name : 'SARA AI Assistant'}
+                      </h3>
+                      <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                        {services.length > 0
+                          ? `${String((featuredIndex % services.length) + 1).padStart(2, '0')} / ${String(services.length).padStart(2, '0')}`
+                          : '01 / 01'}
+                      </span>
+                    </div>
+                    <p style={{ color: 'var(--muted)', fontSize: '0.84rem', lineHeight: 1.5, margin: '8px 0 12px' }}>
+                      {featuredService
+                        ? featuredService.tagline
+                        : 'Voice-first AI assistant for reminders, calendar schedules, and scheduled calls.'}
+                    </p>
+                    {featuredService && (
+                      <button
+                        onClick={() => handleSelectSubscribe(featuredService)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          fontWeight: 700,
+                          fontSize: '0.83rem',
+                          color: 'var(--charcoal)',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        View Application <ArrowRight size={14} />
+                      </button>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        {(services.length > 0 ? services : [{ id: 1 }]).map((s, idx) => (
+                          <span
+                            key={s.id}
+                            style={{
+                              width: idx === featuredIndex % Math.max(1, services.length) ? 18 : 8,
+                              height: 3,
+                              borderRadius: 99,
+                              background: idx === featuredIndex % Math.max(1, services.length) ? 'var(--charcoal)' : 'rgba(34,32,30,0.2)',
+                              transition: 'all 0.25s ease',
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="circle-icon-btn"
+                          style={{ width: 34, height: 34 }}
+                          onClick={() => setFeaturedIndex((i) => (i - 1 + Math.max(1, services.length)) % Math.max(1, services.length))}
+                          aria-label="Previous featured service"
+                        >
+                          <ArrowLeft size={15} />
+                        </button>
+                        <button
+                          className="circle-icon-btn"
+                          style={{ width: 34, height: 34, background: 'var(--charcoal)', color: '#fff' }}
+                          onClick={() => setFeaturedIndex((i) => (i + 1) % Math.max(1, services.length))}
+                          aria-label="Next featured service"
+                        >
+                          <ArrowRight size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Stats Bento Card */}
+                <div className="stats-bento">
+                  <div className="stat-col">
+                    <Building2 size={20} color="#7e5738" />
+                    <div className="stat-value">{Math.max(1, services.length)}+</div>
+                    <div className="stat-label">Live Releases</div>
+                  </div>
+                  <div className="stat-col">
+                    <Users size={20} color="#7e5738" />
+                    <div className="stat-value">5 Min</div>
+                    <div className="stat-label">Instant UPI QR</div>
+                  </div>
+                  <div className="stat-col">
+                    <Globe size={20} color="#7e5738" />
+                    <div className="stat-value">1 : 1</div>
+                    <div className="stat-label">Single-User Lock</div>
+                  </div>
+                </div>
+
+                {/* 3. Dark Charcoal Community / Vision Card */}
+                <div
+                  className="dark-cta-bento"
+                  onClick={() => {
+                    if (!user) {
+                      setAuthMode('register');
+                      setAuthModalOpen(true);
+                    } else {
+                      setActiveNav('tokens');
+                    }
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div className="dock-avatar" style={{ width: 44, height: 44, border: '1px solid rgba(255,255,255,0.35)' }}>
+                      P4
+                    </div>
+                    <span className="cta-pill-arrow" style={{ width: 36, height: 36 }}>
+                      <ArrowUpRight size={17} />
+                    </span>
+                  </div>
+                  <div style={{ marginTop: 18 }}>
+                    <div style={{ fontSize: '1.12rem', fontWeight: 600, lineHeight: 1.3 }}>
+                      {user ? 'Manage Your Active Tokens' : 'Join Our Community'}
+                    </div>
+                    <p style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.68)', margin: '6px 0 14px', lineHeight: 1.45 }}>
+                      {user
+                        ? `Signed in as ${user.name}. View your verified keys and UPI orders.`
+                        : 'Explore freely as a guest, or sign in whenever you wish to subscribe.'}
+                    </p>
+                    <div style={{ height: 3, background: 'rgba(255,255,255,0.16)', borderRadius: 99 }}>
+                      <div style={{ width: '48%', height: '100%', background: '#d8b48e', borderRadius: 99 }} />
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* PUBLIC CATALOG SECTION (Shown on Home, Applications, Services, Saved) */}
+          {['home', 'applications', 'services', 'saved'].includes(activeNav) && (
+            <section id="ecosystem-catalog" className="animate-in">
+              <div className="section-header">
+                <div>
+                  <div className="hero-kicker" style={{ marginBottom: 6 }}>OPEN ECOSYSTEM DIRECTORY</div>
+                  <h2 className="serif-display" style={{ fontSize: '2.35rem', margin: 0 }}>
+                    {activeNav === 'saved'
+                      ? 'Saved Favorites'
+                      : activeNav === 'applications'
+                        ? 'PRISMATIX4 Applications'
+                        : activeNav === 'services'
+                          ? 'Products & Cloud Services'
+                          : 'Available Applications & Services'}
+                  </h2>
+                </div>
+                {!user && (
+                  <div style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
+                    Browsing in <strong>Open Guest Mode</strong> • No sign-in required to explore
+                  </div>
+                )}
+              </div>
+
+              {loadingServices ? (
+                <div className="card" style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>
+                  Loading PRISMATIX4 applications and services...
+                </div>
+              ) : catalogServices.length === 0 ? (
+                <div className="card" style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>
+                  {activeNav === 'saved'
+                    ? 'You have not bookmarked any applications yet. Tap the heart icon on any card to save it.'
+                    : 'No matching applications or services found.'}
+                </div>
+              ) : (
+                <div className="pin-grid">
+                  {catalogServices.map((svc, idx) => {
+                    const minPrice = svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price_inr)) : null;
+                    const isSaved = savedIds.includes(svc.id);
+                    return (
+                      <article
+                        key={svc.id}
+                        className="pin-card animate-in"
+                        style={{ animationDelay: `${idx * 65}ms` }}
+                      >
+                        <div className={`pin-visual pin-visual-${svc.category || 'application'}`}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span className="featured-tag">{svc.category}</span>
+                            <button
+                              type="button"
+                              className={`heart-btn ${isSaved ? 'saved' : ''}`}
+                              onClick={() => toggleSaved(svc.id)}
+                              aria-label="Save favorite"
+                            >
+                              <Heart size={15} fill={isSaved ? 'currentColor' : 'none'} />
+                            </button>
+                          </div>
+
+                          <div style={{ marginTop: 22 }}>
+                            <h3 className="serif-display" style={{ margin: '0 0 4px', fontSize: '1.75rem', fontWeight: 500 }}>
+                              {svc.name}
+                            </h3>
+                            <div style={{ fontSize: '0.84rem', color: 'rgba(255,255,255,0.82)' }}>{svc.tagline}</div>
+                          </div>
+                        </div>
+
+                        <div className="pin-body">
+                          <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem', lineHeight: 1.6 }}>
+                            {svc.description}
+                          </p>
+
+                          {svc.plans.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              {svc.plans.map((p) => (
+                                <span key={p.id} className="feature-chip">
+                                  {p.billing_cycle === 'annual' ? 'Annual' : 'Monthly'} • ₹{p.price_inr} ({p.duration_days}d)
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 4 }}>
+                            {minPrice !== null ? (
+                              <div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                                  Starting At
+                                </div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: 800 }}>₹{minPrice}</div>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>Coming soon</span>
+                            )}
+
+                            <button
+                              className="cta-pill-btn"
+                              disabled={svc.plans.length === 0}
+                              onClick={() => handleSelectSubscribe(svc)}
+                            >
+                              <span>{user ? 'Verify & Subscribe' : 'Sign In to Subscribe'}</span>
+                              <span className="cta-pill-arrow">
+                                <ArrowRight size={15} />
+                              </span>
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                            <a href={`/services/${svc.slug}/privacy`} style={{ color: 'var(--bronze)', fontWeight: 600, textDecoration: 'none' }}>
+                              Privacy Policy
+                            </a>
+                            <a href={`/services/${svc.slug}/delete-account`} style={{ color: 'var(--bronze)', fontWeight: 600, textDecoration: 'none' }}>
+                              Account Deletion
+                            </a>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* ABOUT VIEW */}
+          {activeNav === 'about' && (
+            <section className="animate-in" style={{ maxWidth: 920 }}>
+              <div className="hero-kicker">OUR PHILOSOPHY</div>
+              <h2 className="serif-display" style={{ fontSize: '3rem', margin: '0 0 16px' }}>
+                Crafted Software With <span className="bronze-accent">Clarity &amp; Trust</span>
+              </h2>
+              <p style={{ color: 'var(--muted)', fontSize: '1rem', lineHeight: 1.75, marginBottom: 26 }}>
+                PRISMATIX4 builds focused, intelligent applications—starting with SARA AI Personal Assistant—designed around privacy, clean design, and transparent ownership. Every application can be explored openly before you ever create a community account.
+              </p>
+              <div className="grid-3">
+                <div className="card">
+                  <Sparkles size={22} color="#7e5738" />
+                  <h3 style={{ margin: '12px 0 6px' }}>Open Exploration</h3>
+                  <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem', lineHeight: 1.6 }}>
+                    Inspect every product, subscription tier, and privacy commitment without forced login walls.
+                  </p>
+                </div>
+                <div className="card">
+                  <QrCode size={22} color="#7e5738" />
+                  <h3 style={{ margin: '12px 0 6px' }}>5-Min Direct UPI QR</h3>
+                  <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem', lineHeight: 1.6 }}>
+                    Time-boxed dynamic QR codes pre-filled with exact subscription pricing and UTR verification.
+                  </p>
+                </div>
+                <div className="card">
+                  <ShieldCheck size={22} color="#7e5738" />
+                  <h3 style={{ margin: '12px 0 6px' }}>1-User Bound Tokens</h3>
+                  <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem', lineHeight: 1.6 }}>
+                    Every issued PX4 token locks exclusively to your verified application credentials.
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* COMMUNITY VIEW */}
+          {activeNav === 'community' && (
+            <section className="animate-in" style={{ maxWidth: 880 }}>
+              <div className="hero-kicker">PRISMATIX4 COMMUNITY</div>
+              <h2 className="serif-display" style={{ fontSize: '2.8rem', margin: '0 0 14px' }}>
+                One Account Across <span className="bronze-accent">Every Release</span>
+              </h2>
+              <p style={{ color: 'var(--muted)', fontSize: '0.98rem', lineHeight: 1.7, marginBottom: 24 }}>
+                Joining the PRISMATIX4 community lets you verify your app accounts, track UPI activations in real time, and manage all your monthly and annual license tokens in one place.
+              </p>
+
+              {!user ? (
+                <div className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+                  <div>
+                    <h3 style={{ margin: '0 0 4px' }}>Ready to join PRISMATIX4?</h3>
+                    <div style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>Create a free community account or sign in to an existing one.</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <button className="btn btn-secondary" onClick={() => { setAuthMode('login'); setAuthModalOpen(true); }}>
+                      Sign In
+                    </button>
+                    <button className="cta-pill-btn" onClick={() => { setAuthMode('register'); setAuthModalOpen(true); }}>
+                      <span>Create Account</span>
+                      <span className="cta-pill-arrow"><ArrowRight size={15} /></span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                      <span className="role-pill">{user.role} member</span>
+                      <h3 style={{ margin: '10px 0 4px', fontSize: '1.3rem' }}>{user.name}</h3>
+                      <div style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>{user.email}</div>
+                    </div>
+                    <button className="btn btn-primary" onClick={() => setActiveNav('tokens')}>
+                      View My Tokens ({activeTokens.length})
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* MY TOKENS & ORDERS VIEW (Signed-in Users) */}
+          {activeNav === 'tokens' && user && (
+            <section className="animate-in">
+              <div className="hero-kicker">SUBSCRIPTION VAULT</div>
+              <h2 className="serif-display" style={{ fontSize: '2.5rem', margin: '0 0 20px' }}>
+                My Subscription <span className="bronze-accent">Tokens</span>
+              </h2>
+              <div className="grid-2" style={{ marginBottom: 32 }}>
+                {myTokens.length === 0 && (
+                  <div className="card">You do not have any subscription tokens yet. Explore an application to subscribe.</div>
+                )}
+                {myTokens.map((t) => (
+                  <div key={t.id} className="card card-interactive">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong>{t.service_name}</strong>
+                      <span className={`status-badge status-${t.status}`}>{t.status}</span>
+                    </div>
+                    <div style={{ color: 'var(--muted)', fontSize: '0.86rem', marginTop: 6 }}>
+                      {t.plan_name} • Bound to {t.service_account_email}
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        background: 'var(--surface-2)',
+                        borderRadius: 14,
+                        padding: '10px 14px',
+                        margin: '14px 0',
+                      }}
+                    >
+                      <span className="mono" style={{ fontWeight: 700, color: 'var(--charcoal)' }}>{t.token_code}</span>
+                      <button className="btn btn-primary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={() => copyToken(t.token_code)}>
+                        {copiedCode === t.token_code ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
+                      Valid until: <strong>{new Date(t.expires_at).toLocaleString()}</strong>
+                    </div>
+                  </div>
                 ))}
               </div>
 
-              <div className="search-wrap">
-                <Search size={16} className="search-icon" />
+              <h3 className="serif-display" style={{ fontSize: '1.9rem', margin: '0 0 14px' }}>UPI Order History</h3>
+              <div className="grid-2">
+                {myOrders.length === 0 && <div className="card">No payment orders yet.</div>}
+                {myOrders.map((o) => (
+                  <div key={o.id} className="card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="mono">{o.order_ref}</span>
+                      <span className={`status-badge status-${o.status}`}>{o.status.replace('_', ' ')}</span>
+                    </div>
+                    <div style={{ marginTop: 8 }}>
+                      <strong>{o.service_name}</strong> — {o.plan_name} (₹{o.amount_inr})
+                    </div>
+                    {o.utr_number && <div style={{ fontSize: '0.84rem', color: 'var(--muted)', marginTop: 4 }}>UTR: <span className="mono">{o.utr_number}</span></div>}
+                    {o.rejection_reason && <div style={{ fontSize: '0.84rem', color: 'var(--danger)', marginTop: 4 }}>Reason: {o.rejection_reason}</div>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* OWNER CONSOLE VIEW */}
+          {activeNav === 'owner' && user?.role === 'owner' && (
+            <section className="animate-in">
+              <div className="hero-kicker">ADMINISTRATION</div>
+              <h2 className="serif-display" style={{ fontSize: '2.5rem', margin: '0 0 18px' }}>
+                PRISMATIX4 <span className="bronze-accent">Owner Console</span>
+              </h2>
+              <OwnerConsole
+                token={token}
+                services={services}
+                onRefreshServices={() => {
+                  loadPublicServices(token);
+                  loadPrivateUserData(token);
+                }}
+              />
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* COMMUNITY SIGN IN / REGISTER MODAL */}
+      {authModalOpen && (
+        <div className="modal-backdrop" onClick={() => setAuthModalOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div className="brand-lockup">
+                <div className="brand-monogram">P4<span>.</span></div>
+                <div className="brand-wordmark">COMMUNITY</div>
+              </div>
+              <button className="circle-icon-btn" style={{ width: 36, height: 36 }} onClick={() => setAuthModalOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <h2 className="serif-display" style={{ fontSize: '2rem', margin: '4px 0 6px' }}>
+              {authMode === 'register' ? 'Join Our Community' : 'Welcome Back'}
+            </h2>
+            <p style={{ color: 'var(--muted)', fontSize: '0.88rem', margin: '0 0 16px' }}>
+              {pendingServiceAfterAuth
+                ? `Sign in to verify your ${pendingServiceAfterAuth.name} account and activate a subscription.`
+                : 'Sign in or create an account to manage subscriptions and tokens.'}
+            </p>
+
+            <div className="nav-pill-bar" style={{ display: 'flex', width: '100%', marginBottom: 18 }}>
+              <button
+                type="button"
+                className={`nav-pill-item ${authMode === 'login' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => { setAuthMode('login'); setAuthError(''); }}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                className={`nav-pill-item ${authMode === 'register' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => { setAuthMode('register'); setAuthError(''); }}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {authError && <div className="alert alert-error">{authError}</div>}
+
+            <form onSubmit={handleAuthSubmit}>
+              {authMode === 'register' && (
+                <div style={{ marginBottom: 12 }}>
+                  <label className="label">Full Name</label>
+                  <input
+                    className="input"
+                    required
+                    minLength={2}
+                    placeholder="Your name"
+                    value={authForm.name}
+                    onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                  />
+                </div>
+              )}
+              <div style={{ marginBottom: 12 }}>
+                <label className="label">Email Address</label>
                 <input
-                  className="input search-input"
-                  placeholder="Search apps, products, services..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="input"
+                  type="email"
+                  required
+                  placeholder="you@example.com"
+                  value={authForm.email}
+                  onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
                 />
               </div>
-            </div>
-
-            {filteredServices.length === 0 ? (
-              <div className="card" style={{ textAlign: 'center', padding: 40, color: 'var(--muted)' }}>
-                No matching applications or services found.
+              <div style={{ marginBottom: 20 }}>
+                <label className="label">Password</label>
+                <input
+                  className="input"
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="••••••••"
+                  value={authForm.password}
+                  onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                />
               </div>
-            ) : (
-              <div className="pin-grid">
-                {filteredServices.map((svc, idx) => {
-                  const bannerClass =
-                    svc.category === 'product'
-                      ? 'pin-banner-product'
-                      : svc.category === 'service'
-                        ? 'pin-banner-service'
-                        : 'pin-banner-app';
-                  const minPrice = svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price_inr)) : null;
-
-                  return (
-                    <div
-                      key={svc.id}
-                      className="pin-card animate-in"
-                      style={{ animationDelay: `${idx * 60}ms` }}
-                    >
-                      <div className={`pin-banner ${bannerClass}`}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span className="role-pill">{svc.category}</span>
-                          {minPrice !== null && (
-                            <span className="shimmer-badge">From ₹{minPrice}</span>
-                          )}
-                        </div>
-                        <h2 style={{ margin: '14px 0 6px', fontSize: '1.28rem' }}>{svc.name}</h2>
-                        <p style={{ margin: 0, color: '#e2e8f0', fontSize: '0.9rem', lineHeight: 1.45 }}>
-                          {svc.tagline}
-                        </p>
-                      </div>
-
-                      <div className="pin-body">
-                        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.87rem', lineHeight: 1.55 }}>
-                          {svc.description}
-                        </p>
-
-                        {svc.plans.length > 0 && (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {svc.plans.map((p) => (
-                              <span key={p.id} className="feature-chip">
-                                {p.billing_cycle === 'annual' ? 'Annual' : 'Monthly'} • ₹{p.price_inr}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        <button
-                          className="btn btn-primary"
-                          style={{ width: '100%' }}
-                          disabled={svc.plans.length === 0}
-                          onClick={() => setSelectedService(svc)}
-                        >
-                          <ShieldCheck size={16} /> Verify &amp; Subscribe
-                        </button>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', paddingTop: 4, borderTop: '1px solid var(--border)' }}>
-                          <a href={`/services/${svc.slug}/privacy`} style={{ color: '#a5b4fc', textDecoration: 'none' }}>
-                            Privacy Policy
-                          </a>
-                          <a href={`/services/${svc.slug}/delete-account`} style={{ color: '#a5b4fc', textDecoration: 'none' }}>
-                            Account Deletion
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+              <button className="cta-pill-btn" style={{ width: '100%', justifyContent: 'space-between' }} disabled={authLoading}>
+                <span>{authLoading ? 'Please wait...' : authMode === 'register' ? 'Create Community Account' : 'Sign In to PRISMATIX4'}</span>
+                <span className="cta-pill-arrow"><ArrowRight size={16} /></span>
+              </button>
+            </form>
           </div>
-        )}
+        </div>
+      )}
 
-        {activeTab === 'subscriptions' && (
-          <div className="animate-in">
-            <h2 style={{ marginTop: 0 }}>Active &amp; Past Subscription Tokens</h2>
-            <div className="grid-2" style={{ marginBottom: 30 }}>
-              {myTokens.length === 0 && <div className="card">You do not have any subscription tokens yet.</div>}
-              {myTokens.map((t) => (
-                <div key={t.id} className="card card-interactive">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong>{t.service_name}</strong>
-                    <span className={`status-badge status-${t.status}`}>
-                      {t.status === 'active' && <span className="pulse-dot" />}
-                      {t.status}
-                    </span>
-                  </div>
-                  <div style={{ color: 'var(--muted)', fontSize: '0.86rem', marginTop: 6 }}>
-                    {t.plan_name} • Bound to {t.service_account_email}
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      background: 'rgba(5, 8, 17, 0.85)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 12,
-                      padding: '10px 14px',
-                      margin: '14px 0',
-                    }}
-                  >
-                    <span className="mono" style={{ fontWeight: 700, color: '#a5b4fc' }}>{t.token_code}</span>
-                    <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem' }} onClick={() => copyToken(t.token_code)}>
-                      {copiedCode === t.token_code ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
-                    </button>
-                  </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
-                    Valid until: <strong>{new Date(t.expires_at).toLocaleString()}</strong>
-                  </div>
-                </div>
-              ))}
+      {/* HOW IT WORKS WALKTHROUGH MODAL */}
+      {guideModalOpen && (
+        <div className="modal-backdrop" onClick={() => setGuideModalOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="role-pill">Activation Guide</span>
+              <button className="circle-icon-btn" style={{ width: 36, height: 36 }} onClick={() => setGuideModalOpen(false)}>
+                <X size={16} />
+              </button>
             </div>
-
-            <h2>UPI Payment Orders</h2>
-            <div className="grid-2">
-              {myOrders.length === 0 && <div className="card">No payment orders yet.</div>}
-              {myOrders.map((o) => (
-                <div key={o.id} className="card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span className="mono">{o.order_ref}</span>
-                    <span className={`status-badge status-${o.status}`}>
-                      {o.status === 'pending_verification' && <span className="pulse-dot" />}
-                      {o.status.replace('_', ' ')}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: 8 }}>
-                    <strong>{o.service_name}</strong> — {o.plan_name} (₹{o.amount_inr})
-                  </div>
-                  {o.utr_number && <div style={{ fontSize: '0.85rem', color: 'var(--muted)', marginTop: 4 }}>UTR: <span className="mono">{o.utr_number}</span></div>}
-                  {o.rejection_reason && <div style={{ fontSize: '0.85rem', color: '#fca5a5', marginTop: 4 }}>Reason: {o.rejection_reason}</div>}
-                </div>
-              ))}
-            </div>
+            <h2 className="serif-display" style={{ fontSize: '2.1rem', margin: '10px 0 14px' }}>
+              How PRISMATIX4 <span className="bronze-accent">Activation Works</span>
+            </h2>
+            <ol style={{ paddingLeft: 20, color: 'var(--muted)', lineHeight: 1.85, fontSize: '0.92rem' }}>
+              <li><strong>Explore Openly:</strong> Browse all PRISMATIX4 apps and subscription tiers without signing in.</li>
+              <li><strong>Verify App Credentials:</strong> Sign in to the community and verify the exact login you use inside the target app (e.g., SARA).</li>
+              <li><strong>5-Minute Dynamic UPI QR:</strong> Scan the generated QR (pre-loaded with PRISMATIX4 receiver VPA &amp; INR amount) and submit your 12-digit UTR.</li>
+              <li><strong>1-User Token Activation:</strong> Once approved, copy your <span className="mono">PX4-...</span> token and paste it into the app to unlock Pro until expiry.</li>
+            </ol>
+            <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} onClick={() => setGuideModalOpen(false)}>
+              Got It
+            </button>
           </div>
-        )}
+        </div>
+      )}
 
-        {activeTab === 'owner' && user.role === 'owner' && (
-          <div className="animate-in">
-            <OwnerConsole token={token} services={services} onRefreshServices={() => refreshPortalData(token)} />
-          </div>
-        )}
-
-        {activeTab === 'profile' && (
-          <div className="card animate-in" style={{ maxWidth: 520 }}>
-            <h2 style={{ marginTop: 0 }}>Account Profile</h2>
-            <p><strong>Name:</strong> {user.name}</p>
-            <p><strong>Email:</strong> {user.email}</p>
-            <p><strong>Role:</strong> <span className="role-pill">{user.role}</span></p>
-          </div>
-        )}
-      </main>
-
-      {selectedService && (
+      {/* 3-STEP SUBSCRIPTION & UPI QR MODAL */}
+      {selectedService && token && (
         <SubscriptionFlowModal
           service={selectedService}
           token={token}
           onClose={() => setSelectedService(null)}
-          onOrderCompleted={() => refreshPortalData(token)}
+          onOrderCompleted={() => loadPrivateUserData(token)}
         />
       )}
     </div>

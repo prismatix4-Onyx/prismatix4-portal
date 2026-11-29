@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.database import get_db, utc_now_iso
-from app.security import get_current_user, require_owner
+from app.security import get_current_user, get_optional_user, require_owner
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["services"])
@@ -159,9 +159,9 @@ def get_public_service_legal(slug: str) -> Dict[str, Any]:
 @router.get("/api/services")
 def list_services(
     include_inactive: bool = Query(default=False),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ) -> Dict[str, Any]:
-    only_active = not (include_inactive and user.get("role") == "owner")
+    only_active = not (include_inactive and user and user.get("role") == "owner")
     with get_db() as conn:
         if only_active:
             services = conn.execute("SELECT * FROM services WHERE is_active = 1 ORDER BY id ASC").fetchall()
@@ -181,10 +181,13 @@ def list_services(
 
 
 @router.get("/api/services/{service_id}")
-def get_service(service_id: int, user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+def get_service(
+    service_id: int,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
     with get_db() as conn:
         s = conn.execute("SELECT * FROM services WHERE id = ?", (service_id,)).fetchone()
-        if not s or (not s["is_active"] and user.get("role") != "owner"):
+        if not s or (not s["is_active"] and (not user or user.get("role") != "owner")):
             raise HTTPException(status_code=404, detail="Service or application not found.")
         plan_rows = conn.execute(
             "SELECT * FROM subscription_plans WHERE service_id = ? AND is_active = 1 ORDER BY price_inr ASC",

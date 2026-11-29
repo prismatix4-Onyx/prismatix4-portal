@@ -30,6 +30,11 @@ def client(monkeypatch):
 
 
 def test_full_user_and_owner_upi_subscription_flow(client: TestClient):
+    # 0. Public guest can explore services without signing in
+    guest_svcs = client.get("/api/services")
+    assert guest_svcs.status_code == 200
+    assert len(guest_svcs.json()["services"]) >= 1
+
     # 1. User registers
     reg = client.post(
         "/api/auth/register",
