@@ -382,8 +382,11 @@ def owner_approve_order(
                 (order["id"],),
             ).fetchone()
             return {"status": "approved", "token": dict(existing_token) if existing_token else None}
-        if order["status"] not in ("pending_verification", "pending_payment"):
-            raise HTTPException(status_code=400, detail=f"Cannot approve order in '{order['status']}' state.")
+        if order["status"] != "pending_verification" or not order["utr_number"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot approve order in '{order['status']}' state without a submitted UTR.",
+            )
 
         token_code = generate_subscription_token(order["service_slug"])
         expires_at = now + timedelta(days=int(order["duration_days"]))

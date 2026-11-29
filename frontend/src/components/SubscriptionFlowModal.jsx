@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, QrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Copy, QrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { apiRequest } from '../api';
 
 export default function SubscriptionFlowModal({ service, token, onClose, onOrderCompleted }) {
@@ -11,6 +11,7 @@ export default function SubscriptionFlowModal({ service, token, onClose, onOrder
   const [order, setOrder] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(300);
   const [utr, setUtr] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -92,29 +93,51 @@ export default function SubscriptionFlowModal({ service, token, onClose, onOrder
     }
   }
 
+  function copyUpiId(upiId) {
+    navigator.clipboard.writeText(upiId);
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 1800);
+  }
+
+  const pctLeft = Math.max(0, Math.min(100, (secondsLeft / 300) * 100));
+
   return (
     <div className="modal-backdrop">
       <div className="modal-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <div>
             <span className="role-pill">{service.category}</span>
-            <h2 style={{ margin: '8px 0 0', fontSize: '1.25rem' }}>{service.name}</h2>
+            <h2 style={{ margin: '8px 0 0', fontSize: '1.3rem' }}>{service.name}</h2>
           </div>
           <button className="btn btn-secondary" onClick={onClose} aria-label="Close modal">
             <X size={18} />
           </button>
         </div>
 
+        {step < 4 && (
+          <div className="stepper">
+            <div className={`step-item ${step === 1 ? 'current' : step > 1 ? 'done' : ''}`}>
+              <span>1.</span> Verify App
+            </div>
+            <div className={`step-item ${step === 2 ? 'current' : step > 2 ? 'done' : ''}`}>
+              <span>2.</span> Choose Plan
+            </div>
+            <div className={`step-item ${step === 3 ? 'current' : ''}`}>
+              <span>3.</span> 5-Min UPI QR
+            </div>
+          </div>
+        )}
+
         {error && <div className="alert alert-error">{error}</div>}
 
         {step === 1 && (
-          <form onSubmit={handleVerifyAccount}>
+          <form onSubmit={handleVerifyAccount} className="animate-in">
             <div className="alert alert-info" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
               <ShieldCheck size={20} style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
-                <strong>Step 1: Verify Your {service.name} Account</strong>
+                <strong>Verify Your {service.name} Account</strong>
                 <div style={{ fontSize: '0.85rem', marginTop: 4 }}>
-                  Sign in with the exact credentials you use inside <strong>{service.name}</strong> so your subscription token is bound to the right account.
+                  Sign in with your <strong>{service.name}</strong> login credentials so your token is locked exclusively to your account.
                 </div>
               </div>
             </div>
@@ -148,24 +171,28 @@ export default function SubscriptionFlowModal({ service, token, onClose, onOrder
         )}
 
         {step === 2 && (
-          <div>
+          <div className="animate-in">
             <div className="alert alert-success">
-              Verified account: <strong>{verifiedEmail}</strong>. Select a subscription plan below:
+              Verified account: <strong>{verifiedEmail}</strong>. Select a plan:
             </div>
             <div className="grid-2">
               {service.plans.map((plan) => (
-                <div key={plan.id} className="card" style={{ background: '#0b1222' }}>
+                <div key={plan.id} className="card card-interactive" style={{ background: 'rgba(5, 8, 17, 0.72)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{plan.name}</h3>
-                    <span className="role-pill">{plan.billing_cycle}</span>
+                    {plan.billing_cycle === 'annual' ? (
+                      <span className="shimmer-badge">Best Value</span>
+                    ) : (
+                      <span className="role-pill">{plan.billing_cycle}</span>
+                    )}
                   </div>
-                  <div style={{ fontSize: '1.6rem', fontWeight: 800, margin: '12px 0 4px', color: '#a5b4fc' }}>
+                  <div style={{ fontSize: '1.75rem', fontWeight: 800, margin: '12px 0 4px', color: '#a5b4fc' }}>
                     ₹{plan.price_inr}
                   </div>
                   <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: 12 }}>
                     Valid for {plan.duration_days} days
                   </div>
-                  <ul style={{ paddingLeft: 18, margin: '0 0 16px', fontSize: '0.88rem', color: '#cbd5e1' }}>
+                  <ul style={{ paddingLeft: 18, margin: '0 0 16px', fontSize: '0.86rem', color: '#cbd5e1', lineHeight: 1.5 }}>
                     {(plan.features || []).map((f, i) => (
                       <li key={i} style={{ marginBottom: 4 }}>{f}</li>
                     ))}
@@ -186,40 +213,53 @@ export default function SubscriptionFlowModal({ service, token, onClose, onOrder
         )}
 
         {step === 3 && order && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <div className="animate-in">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <div>
-                <div style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>Order Ref: <span className="mono">{order.order_ref}</span></div>
+                <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>Order Ref: <span className="mono">{order.order_ref}</span></div>
                 <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>{selectedPlan?.name} — ₹{order.amount_inr}</div>
               </div>
               <div
+                className="status-badge"
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '6px 12px',
-                  borderRadius: 999,
                   background: secondsLeft > 0 ? 'rgba(245, 158, 11, 0.16)' : 'rgba(239, 68, 68, 0.18)',
                   color: secondsLeft > 0 ? '#fcd34d' : '#fca5a5',
-                  fontWeight: 700,
+                  borderColor: 'transparent',
+                  padding: '6px 12px',
                 }}
               >
-                <Clock size={16} />
-                {secondsLeft > 0 ? `Expires in ${formatTimer(secondsLeft)}` : 'QR Expired'}
+                <Clock size={14} />
+                {secondsLeft > 0 ? `${formatTimer(secondsLeft)}` : 'Expired'}
               </div>
             </div>
 
-            <div className="card" style={{ textAlign: 'center', background: '#0b1222', marginBottom: 16 }}>
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${pctLeft}%` }} />
+            </div>
+
+            <div className="card" style={{ textAlign: 'center', background: 'rgba(5, 8, 17, 0.85)', marginBottom: 16 }}>
               <img
                 src={order.qr_data_url}
                 alt="PRISMATIX4 UPI Payment QR"
-                style={{ width: 210, height: 210, borderRadius: 12, background: '#fff', padding: 8 }}
+                style={{ width: 210, height: 210, borderRadius: 16, background: '#fff', padding: 10, boxShadow: '0 12px 30px rgba(0,0,0,0.4)' }}
               />
-              <div style={{ marginTop: 10, fontSize: '0.9rem' }}>
-                Pay to <strong>{order.payee_name}</strong> (<span className="mono">{order.receiver_upi_id}</span>)
-                {order.receiver_mobile ? ` • ${order.receiver_mobile}` : ''}
+              <div style={{ marginTop: 12, fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span>Pay to <strong>{order.payee_name}</strong> (<span className="mono">{order.receiver_upi_id}</span>)</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                  onClick={() => copyUpiId(order.receiver_upi_id)}
+                >
+                  {copiedUpi ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy UPI</>}
+                </button>
               </div>
-              <div style={{ marginTop: 12 }}>
+              {order.receiver_mobile && (
+                <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: 4 }}>
+                  Receiver Mobile: {order.receiver_mobile}
+                </div>
+              )}
+              <div style={{ marginTop: 14 }}>
                 <a
                   href={order.upi_uri}
                   className="btn btn-secondary"
@@ -233,7 +273,7 @@ export default function SubscriptionFlowModal({ service, token, onClose, onOrder
 
             {secondsLeft > 0 ? (
               <form onSubmit={handleSubmitUtr}>
-                <label className="label">Enter UPI UTR / Transaction Reference ID after payment</label>
+                <label className="label">Enter 12-Digit UPI UTR / Transaction Reference ID</label>
                 <div style={{ display: 'flex', gap: 10 }}>
                   <input
                     className="input mono"
@@ -262,12 +302,12 @@ export default function SubscriptionFlowModal({ service, token, onClose, onOrder
         )}
 
         {step === 4 && (
-          <div style={{ textAlign: 'center', padding: '12px 0' }}>
-            <CheckCircle2 size={48} color="#10b981" />
-            <h3 style={{ marginTop: 12 }}>Payment Reference Submitted</h3>
+          <div className="animate-in" style={{ textAlign: 'center', padding: '16px 0' }}>
+            <CheckCircle2 size={54} color="#10b981" />
+            <h3 style={{ marginTop: 14, fontSize: '1.25rem' }}>Payment Reference Submitted</h3>
             <p style={{ color: 'var(--muted)', lineHeight: 1.6 }}>{successMsg}</p>
-            <p style={{ fontSize: '0.88rem', color: '#cbd5e1' }}>
-              Once verified by PRISMATIX4, your active subscription token will appear under <strong>My Subscriptions &amp; Tokens</strong>.
+            <p style={{ fontSize: '0.88rem', color: '#cbd5e1', marginBottom: 20 }}>
+              Once approved by PRISMATIX4, your single-user subscription token will appear under <strong>My Tokens</strong>.
             </p>
             <button className="btn btn-primary" onClick={onClose}>
               Done

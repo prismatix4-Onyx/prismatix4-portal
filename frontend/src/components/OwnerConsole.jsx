@@ -178,7 +178,7 @@ export default function OwnerConsole({ token, services, onRefreshServices }) {
                 <div style={{ color: 'var(--muted)' }}>App Account: {o.service_account_email}</div>
                 {o.utr_number && <div style={{ marginTop: 6 }}>UTR: <strong className="mono">{o.utr_number}</strong></div>}
               </div>
-              {(o.status === 'pending_verification' || o.status === 'pending_payment') && (
+              {o.status === 'pending_verification' && (
                 <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
                   <button className="btn btn-success" onClick={() => handleApprove(o.order_ref)}>
                     <Check size={16} /> Approve &amp; Issue Token
